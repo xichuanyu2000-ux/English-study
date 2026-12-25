@@ -1,5 +1,5 @@
 /* Every release has its own immutable, public learning assets. */
-const BUILD='eec58cded427'
+const BUILD='dac4404d3d8d'
 const SCOPE=self.registration.scope
 const PREFIX='hhj-phone:'+SCOPE+':'
 const CACHE=PREFIX+BUILD
