@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5f6fa">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>更新随身学 · 好好记单词</title>
+<link rel="icon" href="./icon-192.png">
+<style>
+*{box-sizing:border-box}
+body{background:#f5f6fa;color:#222736;font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;margin:0;padding:clamp(24px,8vh,84px) 16px}
+main{max-width:450px;margin:auto}header{display:flex;align-items:center;gap:10px;font-weight:700;margin:0 6px 18px}
+article{background:white;box-shadow:0 6px 20px #25325308;border-radius:22px;padding:clamp(18px,5vw,30px)}
+h1{font-size:1.5rem;margin:0 0 12px}p{margin:0 0 18px}
+#records{font-size:.91rem;padding:14px 16px;background:#fff5d4;color:#614118;border-radius:14px}
+[hidden]{display:none!important}button,a{display:block;width:100%;text-align:center;border:none;border-radius:15px;cursor:pointer;font:inherit;font-weight:600;padding:12px 0;text-decoration:none}
+button{background:#222736;color:white}button:disabled{opacity:.65}
+a,#export{font-size:.93rem;color:#4e5869;background:none;margin-top:6px}footer{margin:18px 8px;color:#5d6779;font-size:.88rem}
+[data-update-state=error]{color:#96381d}
+</style>
+</head>
+<body>
+<main>
+<header><img width="38" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3MiA2OCIgZmlsbD0ibm9uZSI+CjxnIHN0cm9rZT0iIzI1MjIxZSIgc3Ryb2tlLXdpZHRoPSIzLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CjxwYXRoIGQ9Ik0xMiAzMkMxMiAyMiAxOSAxMyAzMCAxMVEyNiA1IDMwIDRRMzQgMyAzOCAxMEM1OCA5IDY1IDI1IDYxIDM5QzYxIDU4IDQ1IDY0IDMyIDY0UzYgNTggNiA0NlE1IDM4IDEyIDMyWiIgZmlsbD0iI2ZmZGE1OCIvPgo8cGF0aCBkPSJNMjQgNTJDMjEgNjEgNDUgNjIgNTIgNTJDNTggNDQgNTAgMzEgNDIgMzNDMzUgMzMgMjYgNDUgMjQgNTIiIGZpbGw9IiNmZmYzYzYiIHN0cm9rZT0ibm9uZSIvPgo8cGF0aCBkPSJNNDEgMzVRNDYgMjggNTEgMzNRNTMgMzUgNjIgMzVDNzIgMzcgNjUgNDcgNTYgNDhRNDkgNDkgNDIgNDRRMzMgNDQgNDEgMzVaIiBmaWxsPSIjZmY5NjNiIi8+CjxwYXRoIGQ9Ik00MyA0MFE0OSA0MyA1NiA0MCIgc3Ryb2tlLXdpZHRoPSIyLjMiLz48ZWxsaXBzZSBjeD0iMzQiIGN5PSIyNyIgcng9IjIuNSIgcnk9IjQiIGZpbGw9IiMyYTIxMWIiIHN0cm9rZT0ibm9uZSIvPjxlbGxpcHNlIGN4PSI1NCIgY3k9IjI1IiByeD0iMiIgcnk9IjMuNCIgZmlsbD0iIzJhMjExYiIgc3Ryb2tlPSJub25lIi8+PHBhdGggZD0iTTIyIDM2bDUtMSIgc3Ryb2tlPSIjZjQ5OTYyIiBzdHJva2Utd2lkdGg9IjUiLz4KPC9nPjwvc3ZnPgo=" alt="">好好记单词 · 随身学</header>
+<article>
+<h1>更新随身学</h1>
+<p id="records">正在查看本机学习记录…</p>
+<p role="status" data-update-state="idle">请用平时学习的浏览器联网检查。更新只下载程序和词库，学习记录留在本机。</p>
+<button data-check-update data-run-update>检查更新</button>
+<button data-open-latest hidden>打开新版</button>
+<button id="export" hidden>导出当前学习备份</button>
+</article>
+<a href="./">返回学习页</a>
+<footer>如果以前有记录，这里却没找到，请先回到原来的浏览器或主屏幕图标核对。不同网址的记录不会自动同步。请勿清除网站数据或卸载应用。</footer>
+</main>
+<script>
+'use strict';
+// Shared by the app and the small same-origin entry for previously cached apps.
+const pocketUpdates=(()=>{
+ const version='2.3.0',build='a4d2b58b5058',key='hhj-pocket-v1'
+ const backupKey='hhj-pocket-before-update',seenKey='hhj-pocket-last-build'
+ const file=!['https:','http:'].includes(location.protocol)
+ const base=file?null:new URL('./',location.href)
+ const fail=text=>{const err=Error(text);err.display=text;throw err}
+ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+ function within(promise,ms){
+  let timer
+  return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),ms)})]).finally(()=>clearTimeout(timer))
+ }
+ function basic(x){
+  if(x?.app!=='hhj-pocket'||x.version!==1||!Number.isInteger(x.book)||x.book<0||
+     ['positions','marks','stars','errors','days'].some(k=>!x[k]||typeof x[k]!=='object'||Array.isArray(x[k])))throw Error('format')
+  return x
+ }
+ function snapshot(){
+  try{
+   const item=JSON.parse(localStorage.getItem(backupKey))
+   if(item&&Number.isFinite(item.time)&&basic(JSON.parse(item.raw)))return item
+  }catch{}
+  return null
+ }
+ // Keep just one private exportable copy. Never restore it over the live record.
+ function checkpoint(target,validate=basic,firstVisit=false){
+  try{
+   if(firstVisit&&localStorage.getItem(seenKey)===target)return
+   const raw=localStorage.getItem(key)
+   if(raw!==null){
+    const data=validate(JSON.parse(raw))
+    if(['positions','marks','stars','errors','days'].some(k=>Object.keys(data[k]).length)){
+     const old=snapshot()
+     if(old?.raw!==raw){
+      const value=JSON.stringify({time:Date.now(),raw})
+      localStorage.setItem(backupKey,value)
+      if(localStorage.getItem(backupKey)!==value)throw Error('storage')
+     }
+    }
+   }
+   if(firstVisit)localStorage.setItem(seenKey,target)
+  }catch{fail('暂时无法安全备份学习记录。请在原学习页导出进度，检查存储空间和权限后重试。')}
+ }
+ function confirm(worker){
+  return new Promise((resolve,reject)=>{
+   const channel=new MessageChannel()
+   const done=data=>{
+    clearTimeout(timer);channel.port1.close()
+    if(data?.ok===true&&/^[a-f0-9]{12}$/.test(data.build))resolve(data.build)
+    else reject(Error('offline check'))
+   }
+   const timer=setTimeout(()=>done(null),60000)
+   channel.port1.onmessage=event=>done(event.data)
+   channel.port1.onmessageerror=()=>done(null)
+   try{worker.postMessage('check-study-cache',[channel.port2])}catch{done(null)}
+  })
+ }
+ async function release(){
+  if(file)fail('这是本地单文件版。请先导出进度，再用新版文件打开并导入。')
+  if(!navigator.serviceWorker||!window.isSecureContext)fail('当前浏览器不支持离线更新。请在原浏览器的正常窗口打开学习网址。')
+  const url=new URL('version.json',base)
+  url.searchParams.set('t',String(Date.now()))
+  const response=await fetch(url,{cache:'no-store',credentials:'omit',redirect:'error'})
+  if(!response.ok)throw Error('version')
+  const info=await response.json()
+  if(info?.app!=='hhj-pocket'||!/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(info.version)||!/^[a-f0-9]{12}$/.test(info.build))throw Error('metadata')
+  if(info.version.localeCompare(version,'en',{numeric:true})<0)fail('服务器正在同步版本，请稍后重试。')
+  return info
+ }
+ async function activate(info){
+  const sw=navigator.serviceWorker,script=new URL('sw.js',base).href
+  let reg=await sw.getRegistration(base.href)
+  const registered=reg?.installing||reg?.waiting||reg?.active
+  if(!reg||reg.scope!==base.href||registered?.scriptURL!==script){
+   reg=await sw.register(script,{scope:base.href,updateViaCache:'none'})
+  }
+  const end=Date.now()+90000
+  // Opening the helper can start an update before its button is tapped. A second
+  // update() may queue behind that job. Observe the controller independently.
+  let requested=false,settled=false,failed=false,staleSince=0
+  do{
+   const current=sw.controller
+   const busy=reg.installing||reg.waiting
+   if(!busy&&current?.scriptURL===script&&reg.active===current&&['activated','activating'].includes(current.state)){
+    // A controller can become redundant during the message round-trip.
+    let id
+    try{ id=await confirm(current) }catch(e){if(current===sw.controller&&requested&&settled)throw e}
+    if(current===sw.controller&&!reg.installing&&!reg.waiting){
+     if(id===info.build){
+      if(current.state==='activated')return current
+      // Some WebKit pages miss the final statechange when opened mid-install.
+      // Require the new worker to actually serve this page before allowing navigation.
+      const proof=await fetch(new URL('manifest.webmanifest?active='+id,base),{cache:'no-store',redirect:'error',credentials:'omit'})
+      if(proof.ok&&await proof.text()===id&&current===sw.controller)return current
+      throw Error('activation')
+     }
+     if(!requested){
+      requested=true
+      reg.update().then(()=>{settled=true},()=>{failed=true;settled=true})
+     }else if(settled){
+      if(!staleSince)staleSince=Date.now()
+      if(failed||Date.now()-staleSince>1400)break
+     }
+    }
+   }
+   if(!reg.active&&!reg.installing&&!reg.waiting)break
+   await pause(250)
+   reg=await sw.getRegistration(base.href)
+   if(reg?.scope!==base.href)break
+  }while(Date.now()<end)
+  fail('新版文件还没准备好。可以继续学习，稍后联网再试。')
+ }
+ function panel(host,{helper=false,safe=()=>{},validate=basic,onReady=()=>{}}={}){
+  const status=host.querySelector('[data-update-state]'),check=host.querySelector('[data-run-update]'),open=host.querySelector('[data-open-latest]')
+  const show=(state,message)=>{status.dataset.updateState=state;status.textContent=message}
+  const error=e=>{open.hidden=true;check.hidden=file;check.disabled=false;check.textContent='重新检查';show('error',e?.display||'检查未完成。请确认网络连接后再试，已下载的离线版仍可使用。')}
+  let ready
+  function protect(info){
+   safe()
+   if(helper||info.build!==build)checkpoint(info.build,validate)
+  }
+  async function checkNow(){
+   if(check.disabled)return
+   check.disabled=true;open.hidden=true
+   show('checking','正在联网检查版本…')
+   try{
+    safe()
+    const info=await within(release(),15000)
+    protect(info)
+    const same=!helper&&info.build===build
+    show('checking',same?'正在核验本机的离线文件…':'正在准备 v'+info.version+' 和离线词库，请保持联网…')
+    const worker=await within(activate(info),100000)
+    protect(info)
+    ready={info,worker}
+    onReady()
+    check.hidden=true
+    if(same)show('latest','已是最新版本 v'+info.version+'，离线文件已就绪。')
+    else{
+     show('ready','v'+info.version+' 已准备好。打开新版后，可以从原来的进度继续学习。')
+     open.hidden=false
+    }
+   }catch(e){error(e)}
+  }
+  check.onclick=checkNow
+  open.onclick=()=>{
+   try{
+    if(!ready||navigator.serviceWorker.controller!==ready.worker)fail('可用版本有变化，请重新检查。')
+    protect(ready.info)
+    location.replace(base.href)
+   }catch(e){error(e)}
+  }
+  if(!helper)checkNow()
+ }
+ return {version,build,file,key,basic,snapshot,checkpoint,confirm,panel}
+})()
+
+const note=document.getElementById('records'),download=document.getElementById('export')
+function read(){
+ const raw=localStorage.getItem(pocketUpdates.key)
+ if(raw===null)return null
+ return pocketUpdates.basic(JSON.parse(raw))
+}
+function describe(){
+ try{
+  const data=read()
+  download.hidden=!data
+  note.textContent=data?'本机已保存 '+Object.keys(data.days).length+' 天学习记录，标记 '+Object.keys(data.marks).length+' 词，收藏 '+Object.keys(data.stars).length+' 词。':'这里还没有学习记录。如果是第一次使用，可以直接检查更新。'
+ }catch{note.textContent='暂时无法核对学习记录。请先回到原学习页导出备份。';download.hidden=true}
+}
+describe()
+window.addEventListener('storage',describe)
+download.onclick=()=>{
+ try{
+  const data=read()
+  if(!data)return describe()
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}))
+  link.download='随身学备份-'+new Date().toISOString().slice(0,10)+'.json'
+  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+ }catch{note.textContent='无法导出，请回原来的学习页查看记录。'}
+}
+pocketUpdates.panel(document.querySelector('article'),{helper:true})
+</script>
+</body>
+</html>

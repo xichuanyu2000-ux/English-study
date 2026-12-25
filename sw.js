@@ -1,5 +1,5 @@
 /* Every release has its own immutable, public learning assets. */
-const BUILD='dac4404d3d8d'
+const BUILD='a4d2b58b5058'
 const SCOPE=self.registration.scope
 const PREFIX='hhj-phone:'+SCOPE+':'
 const CACHE=PREFIX+BUILD
@@ -10,19 +10,10 @@ const url=name=>new URL(name,SCOPE).href
 async function validate(name,res){
  if(!res||res.status!==200||res.redirected||!res.body)throw Error('Missing '+name)
  if(name===PAGE){
-  // The rest of this self-contained HTML can include a large compressed lexicon.
-  const reader=res.body.getReader()
-  let head=''
-  const decoder=new TextDecoder()
-  try{
-   while(head.length<65536&&!/<\/head>/i.test(head)){
-    const {done,value}=await reader.read()
-    if(done)break
-    head+=decoder.decode(value.subarray(0,65536),{stream:true})
-   }
-  }finally{reader.cancel().catch(()=>{})}
+  // Check both ends before the new worker can replace a usable offline release.
+  const html=await res.text(),head=html.slice(0,65536)
   const marker=head.match(/<meta\s+name=["']study-build["']\s+content=["']([^"']+)["']/i)
-  if(!/^text\/html\b/i.test(res.headers.get('content-type')||'')||marker?.[1]!==BUILD)throw Error('Unexpected document')
+  if(!/^text\/html\b/i.test(res.headers.get('content-type')||'')||marker?.[1]!==BUILD||!html.includes('<!--hhj-complete:'+BUILD+'-->'))throw Error('Unexpected document')
  }else if(name==='manifest.webmanifest'){
   const manifest=await res.json()
   if(!manifest.name&&!manifest.short_name)throw Error('Unexpected manifest')
@@ -37,7 +28,7 @@ async function ensureFiles(){
   const key=url(name)
   try{await validate(name,await cache.match(key));continue}catch{}
   // Static hosts may redirect /index.html to /. Fetch the canonical root directly.
-  const response=await fetch(name===PAGE?SCOPE:key,{cache:'no-store',redirect:'error',credentials:'omit'})
+  const response=await fetch((name===PAGE?SCOPE:key)+'?build='+BUILD,{cache:'no-store',redirect:'error',credentials:'omit'})
   await validate(name,response.clone())
   await cache.put(key,response)
   await validate(name,await cache.match(key))
@@ -52,7 +43,7 @@ self.addEventListener('install',event=>event.waitUntil(prepare().then(()=>self.s
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
  await self.clients.claim()
  for(const name of await caches.keys()){
-  if(name.startsWith(PREFIX)&&name!==CACHE)await caches.delete(name)
+  if(name.startsWith(PREFIX)&&/^[a-f0-9]{12}$/.test(name.slice(PREFIX.length))&&name!==CACHE)await caches.delete(name)
  }
 })()))
 self.addEventListener('message',event=>{
@@ -64,6 +55,11 @@ self.addEventListener('fetch',event=>{
  const req=event.request
  if(req.method!=='GET')return
  const address=new URL(req.url)
+ // A controlled fetch is dispatched only once activation has completed.
+ if(address.href===url('manifest.webmanifest?active='+BUILD)){
+  event.respondWith(new Response(BUILD,{headers:{'Cache-Control':'no-store','Content-Type':'text/plain'}}))
+  return
+ }
  address.search='';address.hash=''
  const name=address.href===SCOPE?PAGE:FILES.find(item=>url(item)===address.href)
  if(!name)return
