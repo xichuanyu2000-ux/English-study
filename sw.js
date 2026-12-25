@@ -1,9 +1,10 @@
 /* Every release has its own immutable, public learning assets. */
-const BUILD='a4d2b58b5058'
+const BUILD='ed64d9b7099f'
 const SCOPE=self.registration.scope
 const PREFIX='hhj-phone:'+SCOPE+':'
 const CACHE=PREFIX+BUILD
 const PAGE='index.html'
+const PAGE_SHA='fa54d86771fe0f821696c8c86ad0f41073f097f6cb2df2256b2186ac0399ff1a'
 const FILES=[PAGE,'manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png']
 const url=name=>new URL(name,SCOPE).href
 
@@ -11,7 +12,11 @@ async function validate(name,res){
  if(!res||res.status!==200||res.redirected||!res.body)throw Error('Missing '+name)
  if(name===PAGE){
   // Check both ends before the new worker can replace a usable offline release.
-  const html=await res.text(),head=html.slice(0,65536)
+  const bytes=await res.arrayBuffer()
+  if(!/^[a-f0-9]{64}$/.test(PAGE_SHA))throw Error('Missing page digest')
+  const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))
+  if(Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('')!==PAGE_SHA)throw Error('Page integrity check failed')
+  const html=new TextDecoder().decode(bytes),head=html.slice(0,65536)
   const marker=head.match(/<meta\s+name=["']study-build["']\s+content=["']([^"']+)["']/i)
   if(!/^text\/html\b/i.test(res.headers.get('content-type')||'')||marker?.[1]!==BUILD||!html.includes('<!--hhj-complete:'+BUILD+'-->'))throw Error('Unexpected document')
  }else if(name==='manifest.webmanifest'){
@@ -41,10 +46,15 @@ function prepare(){
 }
 self.addEventListener('install',event=>event.waitUntil(prepare().then(()=>self.skipWaiting())))
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
+ // Keep all learning storage, audio packs and unrelated caches untouched.
+ // Installation already verified our files. No network is required to activate.
+ // Only this exact scope's old program files are disposable.
  await self.clients.claim()
- for(const name of await caches.keys()){
-  if(name.startsWith(PREFIX)&&/^[a-f0-9]{12}$/.test(name.slice(PREFIX.length))&&name!==CACHE)await caches.delete(name)
- }
+ try{
+  for(const name of await caches.keys()){
+   if(name.startsWith(PREFIX)&&/^[a-f0-9]{12}$/.test(name.slice(PREFIX.length))&&name!==CACHE)await caches.delete(name)
+  }
+ }catch{}
 })()))
 self.addEventListener('message',event=>{
  if(event.data!=='check-study-cache'||!event.ports[0])return

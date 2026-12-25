@@ -27,20 +27,20 @@ a,#export{font-size:.93rem;color:#4e5869;background:none;margin-top:6px}footer{m
 <article>
 <h1>更新随身学</h1>
 <p id="records">正在查看本机学习记录…</p>
-<p role="status" data-update-state="idle">请用平时学习的浏览器联网检查。更新只下载程序和词库，学习记录留在本机。</p>
+<p role="status" data-update-state="idle">请从平时学习的入口联网检查。学习进度留在本机，语音包在更新后的「发音设置」里下载。</p>
 <button data-check-update data-run-update>检查更新</button>
 <button data-open-latest hidden>打开新版</button>
 <button id="export" hidden>导出当前学习备份</button>
 </article>
 <a href="./">返回学习页</a>
-<footer>如果以前有记录，这里却没找到，请先回到原来的浏览器或主屏幕图标核对。不同网址的记录不会自动同步。请勿清除网站数据或卸载应用。</footer>
+<footer>请先导出一份学习备份。若这里没找到原记录，请回到原来的浏览器或主屏幕图标核对。不同入口可能分开保存进度。请勿清除网站数据或卸载应用。</footer>
 </main>
 <script>
 'use strict';
 // Shared by the app and the small same-origin entry for previously cached apps.
 const pocketUpdates=(()=>{
- const version='2.3.0',build='a4d2b58b5058',key='hhj-pocket-v1'
- const backupKey='hhj-pocket-before-update',seenKey='hhj-pocket-last-build'
+ const version='2.4.0',build='ed64d9b7099f',key='hhj-pocket-v1'
+ const backupKey='hhj-pocket-before-update',seenKey='hhj-pocket-last-build',undoKey='hhj-pocket-before-restore'
  const file=!['https:','http:'].includes(location.protocol)
  const base=file?null:new URL('./',location.href)
  const fail=text=>{const err=Error(text);err.display=text;throw err}
@@ -50,8 +50,16 @@ const pocketUpdates=(()=>{
   return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),ms)})]).finally(()=>clearTimeout(timer))
  }
  function basic(x){
-  if(x?.app!=='hhj-pocket'||x.version!==1||!Number.isInteger(x.book)||x.book<0||
-     ['positions','marks','stars','errors','days'].some(k=>!x[k]||typeof x[k]!=='object'||Array.isArray(x[k])))throw Error('format')
+  const count=n=>Number.isSafeInteger(n)&&n>=0&&n<1000000000
+  if(x?.app!=='hhj-pocket'||x.version!==1||!count(x.book))throw Error('format')
+  for(const k of ['positions','marks','stars','errors','days']){
+   if(!x[k]||typeof x[k]!=='object'||Array.isArray(x[k]))throw Error('format')
+   for(const [id,value] of Object.entries(x[k])){
+    if(k==='days'){
+     if(!/^\d{4}-\d{2}-\d{2}$/.test(id)||!Array.isArray(value)||value.length!==3||!value.every(count)||value[2]>value[1])throw Error('format')
+    }else if(!/^\d+$/.test(id)||!count(value)||(k!=='positions'&&!value)||(k==='marks'&&value>3)||(k==='stars'&&value!==1))throw Error('format')
+   }
+  }
   return x
  }
  function snapshot(){
@@ -61,24 +69,61 @@ const pocketUpdates=(()=>{
   }catch{}
   return null
  }
- // Keep just one private exportable copy. Never restore it over the live record.
+ // Restoring a selected file has its own undo copy. Even an unrecognised record
+ // can be exported from this slot. Never put it into the upgrade snapshot.
+ function recovery(){
+  try{
+   const item=JSON.parse(localStorage.getItem(undoKey))
+   if(Number.isFinite(item?.time)&&typeof item.raw==='string')return item
+  }catch{}
+  return null
+ }
+ function writeChecked(name,value){
+  localStorage.setItem(name,value)
+  if(localStorage.getItem(name)!==value)throw Error('readback')
+ }
+ function unchanged(expected){
+  if(localStorage.getItem(key)!==expected)fail('另一学习页已更改记录。请先导出进度，再重新打开核对。')
+ }
+ // A first visit can follow automatic SW activation. Save the exact old bytes
+ // before marking a build as seen. The helper must not rotate the checkpoint
+ // when a family checks for updates again on an already current device.
  function checkpoint(target,validate=basic,firstVisit=false){
   try{
-   if(firstVisit&&localStorage.getItem(seenKey)===target)return
+   const current=localStorage.getItem(seenKey)===target
+   if(firstVisit&&current)return
    const raw=localStorage.getItem(key)
    if(raw!==null){
     const data=validate(JSON.parse(raw))
-    if(['positions','marks','stars','errors','days'].some(k=>Object.keys(data[k]).length)){
+    if(!current&&(data.book!==0||['positions','marks','stars','errors','days'].some(k=>Object.keys(data[k]).length))){
      const old=snapshot()
      if(old?.raw!==raw){
-      const value=JSON.stringify({time:Date.now(),raw})
-      localStorage.setItem(backupKey,value)
-      if(localStorage.getItem(backupKey)!==value)throw Error('storage')
+      unchanged(raw)
+      writeChecked(backupKey,JSON.stringify({time:Date.now(),raw}))
      }
     }
    }
-   if(firstVisit)localStorage.setItem(seenKey,target)
+   unchanged(raw)
+   if(firstVisit)writeChecked(seenKey,target)
   }catch{fail('暂时无法安全备份学习记录。请在原学习页导出进度，检查存储空间和权限后重试。')}
+ }
+ function verifySave(expected,raw,validate=basic){
+  unchanged(expected)
+  // Retry if the first-visit snapshot failed (e.g. quota exceeded).
+  if(!file)checkpoint(build,validate,true)
+  unchanged(expected)
+  writeChecked(key,raw)
+ }
+ function restore(expected,raw,validate=basic){
+  validate(JSON.parse(raw))
+  unchanged(expected)
+  if(expected===raw)return
+  if(expected!==null){
+   try{writeChecked(undoKey,JSON.stringify({time:Date.now(),raw:expected}))}
+   catch{fail('无法备份恢复前的记录，已取消替换。请先导出进度并检查存储空间。')}
+  }
+  unchanged(expected)
+  writeChecked(key,raw)
  }
  function confirm(worker){
   return new Promise((resolve,reject)=>{
@@ -185,12 +230,17 @@ const pocketUpdates=(()=>{
    try{
     if(!ready||navigator.serviceWorker.controller!==ready.worker)fail('可用版本有变化，请重新检查。')
     protect(ready.info)
-    location.replace(base.href)
+    // A same-URL replacement can reuse WebKit's previous navigation response
+    // even after the new worker was activated. Only a public build ID travels;
+    // the origin, path, installed app ID and all storage keys stay the same.
+    const destination=new URL(base)
+    destination.searchParams.set('release',ready.info.build)
+    location.replace(destination.href)
    }catch(e){error(e)}
   }
   if(!helper)checkNow()
  }
- return {version,build,file,key,basic,snapshot,checkpoint,confirm,panel}
+ return {version,build,file,key,basic,snapshot,recovery,checkpoint,verifySave,restore,confirm,panel}
 })()
 
 const note=document.getElementById('records'),download=document.getElementById('export')
@@ -210,10 +260,11 @@ describe()
 window.addEventListener('storage',describe)
 download.onclick=()=>{
  try{
-  const data=read()
-  if(!data)return describe()
+  const raw=localStorage.getItem(pocketUpdates.key)
+  if(raw===null)return describe()
+  pocketUpdates.basic(JSON.parse(raw))
   const link=document.createElement('a')
-  link.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}))
+  link.href=URL.createObjectURL(new Blob([raw],{type:'application/json'}))
   link.download='随身学备份-'+new Date().toISOString().slice(0,10)+'.json'
   document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
  }catch{note.textContent='无法导出，请回原来的学习页查看记录。'}
